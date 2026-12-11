@@ -10,6 +10,11 @@ import type { CrashReport, DevicePlatform, CrashSeverity } from '../../lib/types
 const MAX_LOG_CHARS = 300_000
 const MAX_IMAGE_COUNT = 5
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+// Cloudflare KV values cap at 25 MiB and base64 adds ~33%, so bound the total too.
+const MAX_TOTAL_IMAGE_BYTES = 15 * 1024 * 1024
+const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const
+const CONFIDENCES = ['LOW', 'MEDIUM', 'HIGH'] as const
+const str = (v: unknown, fallback: string) => (typeof v === 'string' ? v : fallback)
 const ACCEPTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 
 const SYSTEM_PROMPT = `You are an expert digital signage device reliability engineer with deep experience in diagnosing crashes on signage devices, Android, Fire OS, Tizen, webOS, and Windows signage players. Analyze the provided logs and crash context, then return a JSON object with the following fields:
@@ -44,13 +49,15 @@ function parseAIResponse(raw: string): AIAnalysis {
   const cleaned = raw.replace(/^```(?:json)?\n?/m, '').replace(/\n?```$/m, '').trim()
   const parsed = JSON.parse(cleaned) as Partial<AIAnalysis>
   return {
-    rootCause: parsed.rootCause ?? 'Unable to determine root cause',
-    customerExplanation: parsed.customerExplanation ?? 'An unexpected error occurred on your device.',
-    developerNotes: parsed.developerNotes ?? '',
-    recommendedSteps: Array.isArray(parsed.recommendedSteps) ? parsed.recommendedSteps : [],
-    affectedSystem: parsed.affectedSystem ?? 'Unknown',
-    confidence: parsed.confidence ?? 'LOW',
-    severity: parsed.severity ?? 'MEDIUM',
+    rootCause: str(parsed.rootCause, 'Unable to determine root cause'),
+    customerExplanation: str(parsed.customerExplanation, 'An unexpected error occurred on your device.'),
+    developerNotes: str(parsed.developerNotes, ''),
+    recommendedSteps: Array.isArray(parsed.recommendedSteps)
+      ? parsed.recommendedSteps.filter((step): step is string => typeof step === 'string')
+      : [],
+    affectedSystem: str(parsed.affectedSystem, 'Unknown'),
+    confidence: CONFIDENCES.includes(parsed.confidence as never) ? parsed.confidence! : 'LOW',
+    severity: SEVERITIES.includes(parsed.severity as never) ? parsed.severity! : 'MEDIUM',
   }
 }
 
@@ -78,6 +85,9 @@ export const onRequestPost = async (context: Ctx): Promise<Response> => {
     for (const file of imageFiles) {
       if (!ACCEPTED_IMAGE_TYPES.has(file.type)) return json({ error: 'screenshots must be PNG, JPEG, or WebP' }, 400)
       if (file.size > MAX_IMAGE_BYTES) return json({ error: 'each screenshot must be 5MB or smaller' }, 413)
+    }
+    if (imageFiles.reduce((total, file) => total + file.size, 0) > MAX_TOTAL_IMAGE_BYTES) {
+      return json({ error: 'screenshots must be 15MB or smaller in total' }, 413)
     }
 
     // Read images as base64 (nodejs_compat provides Buffer)
