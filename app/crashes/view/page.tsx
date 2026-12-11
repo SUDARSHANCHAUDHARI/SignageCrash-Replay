@@ -3,6 +3,7 @@
 import { useEffect, useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import type { CrashReport, CrashSeverity, TimelineEvent } from '@/lib/types'
+import { escapeMarkdown, codeFence } from '@/lib/markdown'
 
 const SEVERITY_COLORS: Record<CrashSeverity, string> = {
   LOW: 'text-green-400 bg-green-400/10 border-green-400/30',
@@ -20,38 +21,37 @@ const LEVEL_COLORS: Record<TimelineEvent['level'], string> = {
 }
 
 function exportMarkdown(crash: CrashReport): void {
+  const e = escapeMarkdown
   const lines: string[] = [
-    `# Crash Report: ${crash.title}`,
+    `# Crash Report: ${e(crash.title)}`,
     '',
-    `**ID:** ${crash.id}`,
-    `**Platform:** ${crash.platform}`,
-    `**Severity:** ${crash.severity}`,
-    `**Status:** ${crash.status}`,
+    `**ID:** ${e(crash.id)}`,
+    `**Platform:** ${e(crash.platform)}`,
+    `**Severity:** ${e(crash.severity)}`,
+    `**Status:** ${e(crash.status)}`,
     `**Created:** ${new Date(crash.createdAt).toLocaleString()}`,
-    `**Affected System:** ${crash.affectedSystem}`,
-    `**AI Confidence:** ${crash.confidence}`,
+    `**Affected System:** ${e(crash.affectedSystem)}`,
+    `**AI Confidence:** ${e(crash.confidence)}`,
     '',
     '## Root Cause',
-    crash.rootCause,
+    e(crash.rootCause),
     '',
     '## Customer Explanation',
-    crash.customerExplanation,
+    e(crash.customerExplanation),
     '',
     '## Recommended Steps',
-    ...crash.recommendedSteps.map((s, i) => `${i + 1}. ${s}`),
+    ...crash.recommendedSteps.map((s, i) => `${i + 1}. ${e(s)}`),
     '',
     '## Developer Notes',
-    crash.developerNotes || '_None_',
+    crash.developerNotes ? e(crash.developerNotes) : '_None_',
     '',
     '## Event Timeline',
     ...crash.events.slice(0, 100).map(
-      e => `- [${e.level}] ${e.timestamp ?? 'no-ts'} | ${e.category} | ${e.message}`
+      ev => `- [${e(ev.level)}] ${e(ev.timestamp ?? 'no-ts')} | ${e(ev.category)} | ${e(ev.message)}`
     ),
     '',
     '## Raw Logs',
-    '```',
-    crash.rawLogs,
-    '```',
+    codeFence(crash.rawLogs),
   ]
 
   const blob = new Blob([lines.join('\n')], { type: 'text/markdown' })
@@ -73,7 +73,7 @@ function CrashDetailView() {
 
   useEffect(() => {
     if (!id) return
-    fetch(`/api/crashes/${id}`)
+    fetch(`/api/crashes/${encodeURIComponent(id)}`)
       .then(r => {
         if (!r.ok) throw new Error(r.status === 404 ? 'Report not found' : `HTTP ${r.status}`)
         return r.json() as Promise<CrashReport>
