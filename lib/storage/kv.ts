@@ -7,7 +7,10 @@ export interface KVNamespaceLike {
   get(key: string): Promise<string | null>
   put(key: string, value: string): Promise<void>
   delete(key: string): Promise<void>
-  list(options?: { prefix?: string }): Promise<{ keys: { name: string }[] }>
+  list(options?: {
+    prefix?: string
+    cursor?: string
+  }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }>
 }
 
 const KEY_PREFIX = 'crash:'
@@ -30,7 +33,14 @@ export class KVCrashRepository implements CrashRepository {
   }
 
   async list(): Promise<CrashReport[]> {
-    const { keys } = await this.kv.list({ prefix: KEY_PREFIX })
+    // KV returns at most 1,000 keys per call; follow the cursor until the listing is complete.
+    const keys: { name: string }[] = []
+    let cursor: string | undefined
+    do {
+      const page = await this.kv.list({ prefix: KEY_PREFIX, cursor })
+      keys.push(...page.keys)
+      cursor = page.list_complete ? undefined : page.cursor
+    } while (cursor)
     const reports = await Promise.all(
       keys.map(async (k) => {
         const raw = await this.kv.get(k.name)
