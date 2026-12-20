@@ -71,7 +71,7 @@ Deployed on **Cloudflare Pages** as a static export + Pages Functions:
 - Build command `npx next build`, output directory `out`.
 - Compatibility flag `nodejs_compat` (for the AI SDKs and `Buffer`).
 - Bind a KV namespace as `SIGNAGE_KV`.
-- Live at `signagecrashreplay.sudarshantechlabs.com`.
+- Live at `crashreplay-signage.sudarshantechlabs.com`.
 
 ## Roadmap
 
